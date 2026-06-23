@@ -1,162 +1,95 @@
 # Trabalho Prático — Docker, MySQL, Nginx e Wireshark
 
-Infraestrutura simples com cadastro e listagem de usuários, composta por 3 serviços orquestrados via Docker Compose:
+**Aluno:** Rafael Da Silva Marinho — Matrícula 202411129
+**Disciplina:** Segurança de Redes / Infraestrutura de Sistemas
 
-- **Frontend**: HTML/JS puro, servido pelo Nginx
-- **API Backend**: Node.js + Express + mysql2 (rotas `POST /users` e `GET /users`)
-- **Banco de dados**: MySQL 8 em container, não exposto ao host
-- **Proxy reverso**: Nginx (`/` → frontend, `/api/` → API)
+## O que este projeto faz
 
-## Arquitetura
+Uma infraestrutura de 3 camadas, toda orquestrada por um único comando (`docker-compose up`), com cadastro e listagem de usuários:
 
 ```
-Navegador  →  Nginx (porta 80)  →  API (porta 3000, interna)  →  MySQL (porta 3306, interna)
-                  │
-                  └── serve arquivos estáticos do frontend
+Navegador  →  Nginx (porta 80)  →  API Node.js (porta 3000, interna)  →  MySQL (porta 3306, interna)
 ```
 
-Só o Nginx tem porta exposta ao host. API e MySQL só são acessíveis pela rede interna do Docker Compose — isso é proposital, por segurança.
+- O **Nginx** é a única porta exposta ao mundo externo. Ele serve a página web e redireciona `/api/` para a API.
+- A **API** (Node.js + Express) tem duas rotas: `POST /users` (cadastra) e `GET /users` (lista).
+- O **MySQL** guarda os usuários numa tabela. Não tem porta exposta — só a API fala com ele.
 
-## Pré-requisitos
+## Guia rápido para avaliação — onde encontrar cada critério
 
-- Docker e Docker Compose instalados:
-  - Windows/Mac: [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-  - Linux: Docker Engine + plugin `docker-compose`
-- Wireshark instalado (para a etapa de análise de tráfego): https://www.wireshark.org/download.html
-- Git instalado
+| Critério da rubrica | O que foi implementado | Onde verificar |
+|---|---|---|
+| **1. Arquitetura e Containers (0,8)** | 3 serviços definidos no Compose, com variáveis de ambiente e volume de persistência configurados | `docker-compose.yml` na raiz do repositório |
+| **2. API Backend — CRUD de usuários (0,8)** | Rota `POST /users` valida campos, insere no banco e retorna `201`; rota `GET /users` lista e retorna `200`; tratamento de erros (`400`, `409`, `500`) | `api/index.js` e `api/db.js` |
+| **3. Front-end + Nginx (0,8)** | Página HTML com formulário e listagem; `nginx.conf` redireciona `/` → front-end e `/api/` → API | `frontend/index.html`, `frontend/app.js`, `nginx/default.conf` |
+| **4. Análise Wireshark (0,8)** | 4 pacotes capturados e comentados (POST, resposta 201, GET, resposta 200) + interpretação sobre segurança da comunicação | Seção 6 do documento `trabalho-docker-preenchido.docx` |
+| **5. Documentação (0,8)** | Diagrama de arquitetura, descrição de portas, explicação dos containers, fluxo de comunicação, `nginx.conf` comentado, links de Git e vídeo | `trabalho-docker-preenchido.docx` (documento completo) |
 
-## Passo a passo completo
+## Como executar o projeto (passo a passo)
 
-### 1. Clonar o repositório
+### Pré-requisitos
+- Docker e Docker Compose instalados ([Docker Desktop](https://www.docker.com/products/docker-desktop/) no Windows/Mac, ou Docker Engine no Linux)
 
+### Passos
+
+1. Clone o repositório:
 ```bash
-git clone <URL_DESTE_REPOSITORIO>
-cd <pasta-do-repositorio>
+git clone https://github.com/marinho01/trabalho-docker-mysql-nginx.git
+cd trabalho-docker-mysql-nginx
 ```
 
-### 2. Subir o ambiente
-
+2. Suba o ambiente:
 ```bash
 docker-compose up --build
 ```
 
-Aguarde até aparecer no terminal:
-
+3. Aguarde aparecer no terminal:
 ```
-mysql_db     | ... ready for connections
 api_backend  | Conectado ao MySQL com sucesso.
 api_backend  | API rodando na porta 3000
-nginx_proxy  | ...
 ```
+(O MySQL pode levar até 1-2 minutos na **primeira** execução, pois precisa criar o banco do zero. Nas próximas vezes é bem mais rápido.)
 
-O MySQL pode levar alguns segundos para ficar pronto. A API tenta se reconectar automaticamente (não precisa reiniciar nada se aparecer "tentativa X/15 falhou" no início — é esperado).
+4. Acesse no navegador: **http://localhost**
 
-Se quiser rodar em segundo plano: `docker-compose up --build -d`
+5. Cadastre um usuário pelo formulário — ele aparece imediatamente na tabela de listagem abaixo.
 
-### 3. Verificar que os 3 containers estão de pé
-
-Em outro terminal:
-
+### Testando a API por linha de comando (opcional)
 ```bash
-docker ps
-```
-
-Você deve ver 3 containers rodando: `nginx_proxy`, `api_backend`, `mysql_db`.
-
-### 4. Acessar a aplicação
-
-Abra no navegador: **http://localhost**
-
-Cadastre um usuário pelo formulário e veja ele aparecer na tabela de listagem.
-
-### 5. Testar a API manualmente (opcional, via terminal)
-
-```bash
-# Listar usuários
 curl http://localhost/api/users
-
-# Cadastrar usuário
-curl -X POST http://localhost/api/users \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Seu Nome","email":"seu@email.com"}'
+curl -X POST http://localhost/api/users -H "Content-Type: application/json" -d '{"name":"Teste","email":"teste@teste.com"}'
 ```
 
-Respostas esperadas: `201` ao cadastrar, `200` ao listar, `400` se faltar campo, `409` se o e-mail já existir.
-
-### 6. Capturar e analisar tráfego com Wireshark
-
-**Passo a passo:**
-
-1. Abra o Wireshark.
-2. Selecione a interface de **loopback** (`Loopback` no Windows/Mac, `lo` no Linux). É nela que passa o tráfego para `http://localhost`.
-3. Use o filtro `http` na barra de filtros para limpar o ruído.
-4. Clique em **Start Capturing**.
-5. No navegador, acesse `http://localhost`, cadastre um usuário e atualize a listagem.
-6. Volte ao Wireshark e clique em **Stop**.
-7. Identifique pelo menos 3 pacotes distintos para comentar no documento, por exemplo:
-   - O handshake TCP (SYN, SYN-ACK, ACK) na porta 80.
-   - Um pacote `GET /api/users HTTP/1.1`.
-   - Um pacote `POST /api/users HTTP/1.1` com o corpo JSON do cadastro.
-8. Para cada pacote, anote: protocolo, IP de origem/destino, porta, e o que ele representa no fluxo da aplicação.
-9. Tire pelo menos 2 prints de tela das capturas (mínimo exigido no documento).
-
-**Observação importante para o relatório:** o tráfego está em HTTP puro (sem TLS) — é proposital para fins didáticos deste trabalho, mas vale comentar isso na seção de "interpretação geral do tráfego" como ponto de atenção de segurança.
-
-**Limitação a mencionar (opcional, mas mostra que você entende a rede):** essa captura mostra o tráfego entre o seu navegador e o Nginx. O tráfego *interno* entre os containers (Nginx↔API, API↔MySQL) passa pela rede bridge do Docker e não aparece nessa captura do host. Para capturar isso também, seria necessário rodar `tcpdump` dentro dos containers (`docker exec -it api_backend sh`, se a imagem tiver a ferramenta) ou usar `docker network inspect` para entender a topologia.
-
-### 7. Parar o ambiente
-
+### Parando o ambiente
 ```bash
-docker-compose down          # para os containers, mantém os dados do banco
-docker-compose down -v       # para os containers e apaga os dados do banco (reset completo)
+docker-compose down
 ```
 
 ## Estrutura do projeto
 
 ```
 .
-├── docker-compose.yml
-├── README.md
-├── api/
+├── docker-compose.yml      ← orquestra os 3 containers
+├── README.md               ← este arquivo
+├── api/                     ← API Node.js/Express
 │   ├── Dockerfile
-│   ├── package.json
-│   ├── index.js
-│   └── db.js
-├── frontend/
+│   ├── index.js            ← rotas POST/GET /users
+│   └── db.js                ← conexão com o MySQL
+├── frontend/                ← página web
 │   ├── index.html
 │   └── app.js
 ├── nginx/
-│   └── default.conf
+│   └── default.conf         ← proxy reverso
 ├── mysql/
-│   └── init.sql
+│   └── init.sql             ← cria a tabela users
 └── docs/
     └── diagrama-arquitetura.png
 ```
 
-## Variáveis de ambiente (já configuradas no docker-compose.yml)
+## Por que a porta da API e do MySQL não aparecem com `docker ps` mapeadas para o host
 
-| Variável | Serviço | Descrição |
-|---|---|---|
-| `MYSQL_ROOT_PASSWORD` | mysql | Senha do usuário root do MySQL |
-| `MYSQL_DATABASE` | mysql | Nome do banco criado na inicialização |
-| `MYSQL_USER` / `MYSQL_PASSWORD` | mysql | Usuário de aplicação criado na inicialização |
-| `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_PORT` | api | Credenciais usadas pela API para conectar ao MySQL |
+Isso é proposital, não esquecimento: o `docker-compose.yml` não define `ports:` para esses dois serviços. Só o Nginx tem `ports: ["80:80"]`. Essa é uma prática de segurança — quanto menos serviço acessível diretamente de fora do ambiente Docker, menor a superfície de ataque. Toda comunicação externa é obrigada a passar pelo Nginx.
 
-Não é necessário criar nenhum arquivo `.env` — tudo já está declarado no `docker-compose.yml` para fins didáticos deste trabalho.
+## Limitação conhecida da captura de Wireshark
 
-## Segurança
-
-- A porta do MySQL **não é exposta** ao host — só é acessível pela rede interna do Docker Compose.
-- A porta da API **não é exposta** ao host — todo o tráfego externo passa obrigatoriamente pelo Nginx.
-- A comunicação atual é em **HTTP puro** (sem TLS), adequada para fins didáticos deste trabalho, mas não recomendada em produção.
-
-## Checklist antes de entregar o trabalho
-
-- [ ] `docker-compose up --build` sobe sem erro do zero
-- [ ] Cadastro e listagem funcionam pelo navegador
-- [ ] Repositório está **público** no GitHub (ou compartilhado com o professor)
-- [ ] Este README está no repositório
-- [ ] Capturas do Wireshark feitas e comentadas no documento (mín. 3 pacotes, mín. 2 prints)
-- [ ] Vídeo gravado (máx. 10 minutos) mostrando: `docker-compose up`, uso da API, página web, configuração do Nginx, análise no Wireshark
-- [ ] Links do Git e do vídeo preenchidos no documento
-- [ ] Nome e matrícula preenchidos no documento
+A captura foi feita na interface de loopback do host, então mostra o tráfego **Navegador ↔ Nginx**. O tráfego interno entre os containers (Nginx↔API, API↔MySQL) passa pela rede bridge isolada do Docker e não é visível nessa captura — isso está explicado na interpretação de tráfego dentro do documento.
